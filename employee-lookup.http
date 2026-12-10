@@ -1,0 +1,55 @@
+# 与同桌截屏同一套用法：在 IDEA 底部「HTTP 请求 / 服务」面板里逐条运行
+# 点编辑器顶部 ▷▷「运行全部」可一次跑完，通过的请求会显示绿色勾
+# 运行前先启动 AuthApplication（端口 8090）
+
+### 1. 登录并自动保存令牌
+POST http://localhost:8090/admin/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "123456"
+}
+
+> {%
+    client.test("登录成功", function () {
+        client.assert(response.body.code === 200, "code 应为 200");
+    });
+    client.global.set("adminToken", response.body.data.token);
+%}
+
+
+### 2. 编号存在 —— 返回 wangwu
+GET http://localhost:8090/admin/employee/4
+token: {{adminToken}}
+
+> {%
+    client.test("code=200 且 username=wangwu", function () {
+        client.assert(response.body.code === 200, "code 应为 200");
+        client.assert(response.body.data.username === "wangwu", "data.username 应为 wangwu");
+        client.assert(response.body.data.password === null, "password 不应返回");
+    });
+%}
+
+
+### 3. 编号不存在 —— data=null，HTTP 200
+GET http://localhost:8090/admin/employee/999
+token: {{adminToken}}
+
+> {%
+    client.test("data 为 null 且 HTTP 200", function () {
+        client.assert(response.status === 200, "HTTP 状态应为 200");
+        client.assert(response.body.code === 200, "code 应为 200");
+        client.assert(response.body.data === null, "data 应为 null");
+    });
+%}
+
+
+### 4. 不带令牌 —— code=401
+GET http://localhost:8090/admin/employee/4
+
+> {%
+    client.test("无令牌返回 401", function () {
+        client.assert(response.body.code === 401, "code 应为 401");
+    });
+%}
