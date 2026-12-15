@@ -49,4 +49,21 @@
         where username = #{username}
         <if test="excludeId != null">and id != #{excludeId}</if>
     </select>
+
+    <!--
+      员工列表：<where> 自动去掉多余的开头 and，条件为空就不拼进 SQL。
+      传了姓名就模糊匹配，传了状态就精确匹配，都不传就查全部。
+    -->
+    <select id="list" resultType="com.shiguang.takeout.entity.Employee">
+        select * from employee
+        <where>
+            <if test="name != null and name != ''">
+                and name like concat('%', #{name}, '%')
+            </if>
+            <if test="status != null">
+                and status = #{status}
+            </if>
+        </where>
+        order by id
+    </select>
 </mapper>

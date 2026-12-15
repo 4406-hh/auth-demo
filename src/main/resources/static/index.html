@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>auth-demo 接口服务</title>
+    <link rel="icon" href="data:,">
+    <style>
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: "Microsoft YaHei", system-ui, sans-serif;
+            background: #f5f7fa;
+            color: #1f2329;
+        }
+        .card {
+            max-width: 640px;
+            padding: 36px 44px;
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+        }
+        h1 { margin: 0 0 16px; font-size: 24px; }
+        p { margin: 10px 0; line-height: 1.8; color: #4e5969; }
+        code {
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: #f2f3f5;
+            color: #d63384;
+        }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>auth-demo 正在运行</h1>
+    <p>这是一个后端接口服务（端口 8090），没有网页界面，直接访问根路径只会看到这个提示页。</p>
+    <p>测试接口请在 IDEA 中打开 <code>api.http</code>，点击左侧绿色三角运行请求。</p>
+    <p>接口统一返回 JSON：<code>code</code> 为 200 成功、4001 业务失败、401 登录失效。</p>
+</div>
+</body>
+</html>

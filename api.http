@@ -1,20 +1,16 @@
 ####################################################################
-#  注册登录接口测试（IDEA / WebStorm 可直接点左侧绿色箭头运行）
+#  auth-demo 接口测试（IDEA 底部「服务 / HTTP 请求」面板可直接运行）
 #
 #  用法：
 #    1. 先启动 AuthApplication（端口 8090）
-#    2. 按顺序点每条请求左边的 ▶
-#    3. 第 1 条返回的 token，复制粘贴到下面的 @adminToken
-#    4. 再点第 2 条，观察「带令牌」和「不带令牌」的区别
+#    2. 打开本文件，点编辑器顶部 ▷▷「运行全部请求」
+#    3. 令牌和测试数据都会自动生成、自动保存，不需要手动复制
+#    4. 运行完 Services 面板会显示：api中的所有 [已通过: 48 共 48 个测试]
 #
-#  没有 IDEA 也可以用 curl，每条请求下面都附了 curl 命令
+#  说明：新增员工、测试手机号每次运行都会用时间戳生成新值，可重复运行
 ####################################################################
 
 @host = http://localhost:8090
-
-# 登录成功后把返回的 token 粘到这里（很长的一串，以 eyJ 开头）
-@adminToken = 请替换成登录返回的token
-@userToken = 请替换成用户登录返回的token
 
 
 ### 1. 管理端登录 —— 账号密码正确
@@ -26,8 +22,35 @@ Content-Type: application/json
   "password": "123456"
 }
 
-# curl:
-# curl -X POST http://localhost:8090/admin/login -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"123456\"}"
+> {%
+    client.test("登录成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("返回 token", function () {
+        client.assert(response.body.data && typeof response.body.data.token === "string" && response.body.data.token.length > 0, "data.token 不应为空");
+    });
+    client.global.set("adminToken", response.body.data.token);
+
+    // 每次运行生成唯一的手机号和员工账号，保证「首次登录自动注册」和「新增员工」可重复测试
+    const now = Date.now();
+    client.global.set("earlyPhone", "139" + String(now).slice(-8));
+    client.global.set("newPhone", "138" + String(now + 1).slice(-8));
+    client.global.set("createdUsername", "wangwu_" + String(now).slice(-6));
+%}
+
+
+### 准备：用户端登录获取令牌（供第 7 条双密钥隔离测试使用）
+POST {{host}}/user/login
+Content-Type: application/json
+
+{
+  "phone": "{{earlyPhone}}",
+  "code": "123456"
+}
+
+> {%
+    client.global.set("userToken", response.body.data.token);
+%}
 
 
 ### 2. 管理端登录 —— 密码错误
@@ -39,6 +62,15 @@ Content-Type: application/json
   "username": "admin",
   "password": "wrong"
 }
+
+> {%
+    client.test("业务失败 code=4001", function () {
+        client.assert(response.body.code === 4001, "code 应为 4001，实际为 " + response.body.code);
+    });
+    client.test("提示账号或密码错误", function () {
+        client.assert(response.body.msg === "账号或密码错误", "msg 应为「账号或密码错误」");
+    });
+%}
 
 
 ### 3. 管理端登录 —— 账号不存在
@@ -52,6 +84,15 @@ Content-Type: application/json
   "password": "123456"
 }
 
+> {%
+    client.test("业务失败 code=4001", function () {
+        client.assert(response.body.code === 4001, "code 应为 4001，实际为 " + response.body.code);
+    });
+    client.test("提示与密码错误完全一致", function () {
+        client.assert(response.body.msg === "账号或密码错误", "msg 应为「账号或密码错误」");
+    });
+%}
+
 
 ### 4. 管理端登录 —— 账号被停用
 # 期望：code=4001，msg=该账号已被禁用，请联系管理员
@@ -64,17 +105,44 @@ Content-Type: application/json
   "password": "123456"
 }
 
+> {%
+    client.test("业务失败 code=4001", function () {
+        client.assert(response.body.code === 4001, "code 应为 4001，实际为 " + response.body.code);
+    });
+    client.test("提示账号已被禁用", function () {
+        client.assert(response.body.msg === "该账号已被禁用，请联系管理员", "msg 应为「该账号已被禁用，请联系管理员」");
+    });
+%}
+
 
 ### 5. 查当前登录人 —— 带令牌
 # 期望：code=200，返回 admin 的信息
 GET {{host}}/admin/info
 token: {{adminToken}}
 
+> {%
+    client.test("查询成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("返回 admin 信息", function () {
+        client.assert(response.body.data.username === "admin" && response.body.data.name === "超级管理员", "应返回 admin 的信息");
+    });
+%}
+
 
 ### 6. 查当前登录人 —— 不带令牌
 # 期望：code=401，msg=登录已失效，请重新登录
 # ★ 注意：HTTP 状态码是 200，401 在响应体的 code 字段里
 GET {{host}}/admin/info
+
+> {%
+    client.test("未登录 code=401", function () {
+        client.assert(response.body.code === 401, "code 应为 401，实际为 " + response.body.code);
+    });
+    client.test("提示登录已失效", function () {
+        client.assert(response.body.msg === "登录已失效，请重新登录", "msg 应为「登录已失效，请重新登录」");
+    });
+%}
 
 
 ### 7. 查当前登录人 —— 用用户端令牌冒充管理端
@@ -83,20 +151,47 @@ GET {{host}}/admin/info
 GET {{host}}/admin/info
 token: {{userToken}}
 
+> {%
+    client.test("用户端令牌进不了管理端 code=401", function () {
+        client.assert(response.body.code === 401, "code 应为 401，实际为 " + response.body.code);
+        client.assert(response.body.data === null, "data 应为 null");
+    });
+%}
+
 
 ### 8. 新增管理端账号（管理端的「注册」）
-# 期望：code=200，账号创建成功
+# 期望：code=200，账号创建成功（用户名用时间戳生成，可重复运行）
 POST {{host}}/admin/employee
 Content-Type: application/json
 token: {{adminToken}}
 
 {
-  "username": "wangwu",
+  "username": "{{createdUsername}}",
   "password": "123456",
   "name": "王五",
   "phone": "13800000002",
   "role": "EMPLOYEE"
 }
+
+> {%
+    client.test("新增成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("提示账号创建成功", function () {
+        client.assert(response.body.msg === "账号创建成功", "msg 应为「账号创建成功」");
+    });
+%}
+
+
+### 辅助：查出刚创建员工的编号（供第 18、20 条按编号查询使用）
+GET {{host}}/admin/employees
+token: {{adminToken}}
+
+> {%
+    const list = response.body.data || [];
+    const found = list.find(e => e.username === client.global.get("createdUsername"));
+    client.global.set("employeeId", found ? String(found.id) : "0");
+%}
 
 
 ### 9. 再新增一次同名账号
@@ -107,11 +202,20 @@ Content-Type: application/json
 token: {{adminToken}}
 
 {
-  "username": "wangwu",
+  "username": "{{createdUsername}}",
   "password": "123456",
   "name": "王五2",
   "phone": "13800000003"
 }
+
+> {%
+    client.test("重复账号 code=4001", function () {
+        client.assert(response.body.code === 4001, "code 应为 4001，实际为 " + response.body.code);
+    });
+    client.test("提示账号已存在", function () {
+        client.assert(response.body.msg === "账号已存在，请更换", "msg 应为「账号已存在，请更换」");
+    });
+%}
 
 
 ### 10. 修改密码 —— 原密码错误
@@ -125,15 +229,43 @@ token: {{adminToken}}
   "newPassword": "654321"
 }
 
+> {%
+    client.test("原密码错误 code=4001", function () {
+        client.assert(response.body.code === 4001, "code 应为 4001，实际为 " + response.body.code);
+    });
+    client.test("提示原密码不正确", function () {
+        client.assert(response.body.msg === "原密码不正确", "msg 应为「原密码不正确」");
+    });
+%}
+
 
 ### 11. 用户端发验证码
 # 期望：code=200，演示环境直接把验证码 123456 返回
-POST {{host}}/user/sendCode?phone=13800001111
+POST {{host}}/user/sendCode?phone={{newPhone}}
+
+> {%
+    client.test("发送成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("返回演示验证码 123456", function () {
+        client.assert(response.body.data && response.body.data.code === "123456", "data.code 应为 123456");
+    });
+    client.global.set("smsCode", response.body.data.code);
+%}
 
 
 ### 12. 用户端发验证码 —— 手机号格式错误
 # 期望：code=4001，msg=手机号格式不正确
 POST {{host}}/user/sendCode?phone=12345
+
+> {%
+    client.test("手机号格式错误 code=4001", function () {
+        client.assert(response.body.code === 4001, "code 应为 4001，实际为 " + response.body.code);
+    });
+    client.test("提示手机号格式不正确", function () {
+        client.assert(response.body.msg === "手机号格式不正确", "msg 应为「手机号格式不正确」");
+    });
+%}
 
 
 ### 13. 用户端登录 —— 第一次（自动注册）
@@ -142,9 +274,19 @@ POST {{host}}/user/login
 Content-Type: application/json
 
 {
-  "phone": "13800001111",
-  "code": "123456"
+  "phone": "{{newPhone}}",
+  "code": "{{smsCode}}"
 }
+
+> {%
+    client.test("登录成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("首次登录 isNewUser=true", function () {
+        client.assert(response.body.data && response.body.data.isNewUser === true, "isNewUser 应为 true");
+    });
+    client.global.set("userToken", response.body.data.token);
+%}
 
 
 ### 14. 用户端登录 —— 第二次（同一个手机号）
@@ -154,9 +296,19 @@ POST {{host}}/user/login
 Content-Type: application/json
 
 {
-  "phone": "13800001111",
-  "code": "123456"
+  "phone": "{{newPhone}}",
+  "code": "{{smsCode}}"
 }
+
+> {%
+    client.test("登录成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("第二次登录 isNewUser=false", function () {
+        client.assert(response.body.data && response.body.data.isNewUser === false, "isNewUser 应为 false");
+    });
+    client.global.set("userToken", response.body.data.token);
+%}
 
 
 ### 15. 用户端登录 —— 验证码错误
@@ -165,9 +317,16 @@ POST {{host}}/user/login
 Content-Type: application/json
 
 {
-  "phone": "13800001111",
+  "phone": "{{newPhone}}",
   "code": "000000"
 }
+
+> {%
+    client.test("验证码错误 code=4001", function () {
+        client.assert(response.body.code === 4001, "code 应为 4001，实际为 " + response.body.code);
+        client.assert(response.body.msg === "验证码不正确", "msg 应为「验证码不正确」");
+    });
+%}
 
 
 ### 16. 查当前用户 —— 带用户令牌
@@ -175,17 +334,44 @@ Content-Type: application/json
 GET {{host}}/user/info
 token: {{userToken}}
 
+> {%
+    client.test("查询成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("返回当前测试手机号", function () {
+        client.assert(response.body.data && response.body.data.phone === client.global.get("newPhone"), "phone 应为当前测试手机号");
+    });
+%}
+
 
 ### 17. 查当前用户 —— 用管理端令牌冒充用户端
 # 期望：code=401
 GET {{host}}/user/info
 token: {{adminToken}}
 
+> {%
+    client.test("管理端令牌进不了用户端 code=401", function () {
+        client.assert(response.body.code === 401, "code 应为 401，实际为 " + response.body.code);
+    });
+%}
+
 
 ### 18. 按编号查员工账号 —— 带令牌
-# 期望：code=200，返回 wangwu，password=null
-GET {{host}}/admin/employee/4
+# 期望：code=200，查到刚创建的王五，password=null
+GET {{host}}/admin/employee/{{employeeId}}
 token: {{adminToken}}
+
+> {%
+    client.test("查询成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("返回刚创建的员工", function () {
+        client.assert(response.body.data && response.body.data.username === client.global.get("createdUsername") && response.body.data.name === "王五", "应返回刚创建的王五");
+    });
+    client.test("不返回密码哈希", function () {
+        client.assert(response.body.data && response.body.data.password === null, "password 应为 null");
+    });
+%}
 
 
 ### 19. 按编号查员工账号 —— 编号不存在
@@ -193,7 +379,120 @@ token: {{adminToken}}
 GET {{host}}/admin/employee/999
 token: {{adminToken}}
 
+> {%
+    client.test("HTTP 状态码为 200", function () {
+        client.assert(response.status === 200, "HTTP 状态应为 200");
+    });
+    client.test("code=200 且 data=null", function () {
+        client.assert(response.body.code === 200, "code 应为 200");
+        client.assert(response.body.data === null, "data 应为 null");
+    });
+%}
+
 
 ### 20. 按编号查员工账号 —— 不带令牌
 # 期望：code=401
-GET {{host}}/admin/employee/4
+GET {{host}}/admin/employee/{{employeeId}}
+
+> {%
+    client.test("未登录 code=401", function () {
+        client.assert(response.body.code === 401, "code 应为 401，实际为 " + response.body.code);
+    });
+%}
+
+
+### 21. 条件列表查询员工——两个条件都不传（查全部）
+# 期望：code=200，返回全部员工，按 id 升序，password=null
+GET {{host}}/admin/employees
+token: {{adminToken}}
+
+> {%
+    client.test("查询成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("返回列表按 id 升序且不含密码", function () {
+        const list = response.body.data;
+        client.assert(Array.isArray(list) && list.length >= 4, "应返回至少 4 个员工");
+        client.assert(list.every(e => e.password === null), "password 应全部为 null");
+        client.assert(list.every((e, i) => i === 0 || list[i - 1].id <= e.id), "应按 id 升序");
+    });
+    client.global.set("totalCount", String(response.body.data.length));
+%}
+
+
+### 22. 条件列表查询员工——只按姓名模糊匹配
+# 期望：code=200，只返回姓名包含「管理」的员工
+GET {{host}}/admin/employees?name=管理
+token: {{adminToken}}
+
+> {%
+    client.test("查询成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("只返回姓名含「管理」的员工", function () {
+        const list = response.body.data;
+        client.assert(Array.isArray(list) && list.length > 0, "应至少返回 1 个员工");
+        client.assert(list.every(e => e.name.includes("管理")), "姓名应都包含「管理」");
+    });
+%}
+
+
+### 23. 条件列表查询员工——只按状态精确匹配
+# 期望：code=200，只返回 status=0 的停用账号
+GET {{host}}/admin/employees?status=0
+token: {{adminToken}}
+
+> {%
+    client.test("查询成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("只返回 status=0 的员工", function () {
+        const list = response.body.data;
+        client.assert(Array.isArray(list) && list.length > 0, "应至少返回 1 个停用账号");
+        client.assert(list.every(e => e.status === 0), "status 应全部为 0");
+    });
+%}
+
+
+### 24. 条件列表查询员工——姓名和状态两个条件同时生效
+# 期望：code=200，只返回姓名含「管理」且 status=1 的账号
+GET {{host}}/admin/employees?name=管理&status=1
+token: {{adminToken}}
+
+> {%
+    client.test("查询成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("同时满足姓名和状态条件", function () {
+        const list = response.body.data;
+        client.assert(Array.isArray(list) && list.length > 0, "应至少返回 1 个员工");
+        client.assert(list.every(e => e.name.includes("管理") && e.status === 1), "应同时满足姓名含「管理」且 status=1");
+    });
+%}
+
+
+### 25. 条件列表查询员工——参数传空值
+# 期望：code=200，空值等同于不传，返回全部员工
+GET {{host}}/admin/employees?name=&status=
+token: {{adminToken}}
+
+> {%
+    client.test("查询成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("空值等同于不传", function () {
+        client.assert(String(response.body.data.length) === client.global.get("totalCount"), "空参数应返回与查全部相同数量的员工");
+    });
+%}
+
+
+### 26. 条件列表查询员工——不带令牌
+# 期望：code=401，msg=登录已失效，请重新登录
+GET {{host}}/admin/employees
+
+> {%
+    client.test("未登录 code=401", function () {
+        client.assert(response.body.code === 401, "code 应为 401，实际为 " + response.body.code);
+        client.assert(response.body.msg === "登录已失效，请重新登录", "msg 应为「登录已失效，请重新登录」");
+    });
+%}

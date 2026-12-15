@@ -6,6 +6,7 @@ import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 全局异常处理
@@ -46,6 +47,13 @@ public class GlobalExceptionHandler {
     public Result<Void> handleDuplicate(DuplicateKeyException e) {
         log.warn("唯一约束冲突: {}", e.getMessage());
         return Result.error("该手机号已注册，请直接登录");
+    }
+
+    /** 访问了不存在的接口或静态资源（例如浏览器自动请求 favicon.ico） */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public Result<Void> handleNotFound(NoResourceFoundException e) {
+        log.warn("接口或资源不存在: {}", e.getResourcePath());
+        return Result.error(404, "接口或资源不存在");
     }
 
     /** 兜底：任何没预料到的异常 */
