@@ -36,6 +36,8 @@ Content-Type: application/json
     client.global.set("earlyPhone", "139" + String(now).slice(-8));
     client.global.set("newPhone", "138" + String(now + 1).slice(-8));
     client.global.set("createdUsername", "wangwu_" + String(now).slice(-6));
+    client.global.set("batchAUsername", "batch_a_" + String(now).slice(-6));
+    client.global.set("batchBUsername", "batch_b_" + String(now).slice(-6));
 %}
 
 
@@ -127,6 +129,7 @@ token: {{adminToken}}
     client.test("返回 admin 信息", function () {
         client.assert(response.body.data.username === "admin" && response.body.data.name === "超级管理员", "应返回 admin 的信息");
     });
+    client.global.set("adminId", String(response.body.data.id));
 %}
 
 
@@ -489,6 +492,165 @@ token: {{adminToken}}
 ### 26. 条件列表查询员工——不带令牌
 # 期望：code=401，msg=登录已失效，请重新登录
 GET {{host}}/admin/employees
+
+> {%
+    client.test("未登录 code=401", function () {
+        client.assert(response.body.code === 401, "code 应为 401，实际为 " + response.body.code);
+        client.assert(response.body.msg === "登录已失效，请重新登录", "msg 应为「登录已失效，请重新登录」");
+    });
+%}
+
+
+### 准备：新建批量停用测试账号 A
+POST {{host}}/admin/employee
+Content-Type: application/json
+token: {{adminToken}}
+
+{
+  "username": "{{batchAUsername}}",
+  "password": "123456",
+  "name": "批量停用A",
+  "phone": "13800000011",
+  "role": "EMPLOYEE"
+}
+
+> {%
+    client.test("测试账号 A 创建成功", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+%}
+
+
+### 准备：新建批量停用测试账号 B
+POST {{host}}/admin/employee
+Content-Type: application/json
+token: {{adminToken}}
+
+{
+  "username": "{{batchBUsername}}",
+  "password": "123456",
+  "name": "批量停用B",
+  "phone": "13800000012",
+  "role": "EMPLOYEE"
+}
+
+> {%
+    client.test("测试账号 B 创建成功", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+%}
+
+
+### 准备：查出两个测试账号的编号
+GET {{host}}/admin/employees
+token: {{adminToken}}
+
+> {%
+    const list = response.body.data || [];
+    const a = list.find(e => e.username === client.global.get("batchAUsername"));
+    const b = list.find(e => e.username === client.global.get("batchBUsername"));
+    client.assert(a && b, "应能查到刚创建的两个测试账号");
+    client.global.set("batchIdA", String(a.id));
+    client.global.set("batchIdB", String(b.id));
+%}
+
+
+### 27. 批量停用 —— 一次停用两个账号
+# 期望：code=200，msg=停用成功
+PUT {{host}}/admin/employees/disable
+Content-Type: application/json
+token: {{adminToken}}
+
+[{{batchIdA}}, {{batchIdB}}]
+
+> {%
+    client.test("批量停用成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("提示停用成功", function () {
+        client.assert(response.body.msg === "停用成功", "msg 应为「停用成功」");
+    });
+%}
+
+
+### 28. 批量停用 —— 查询确认两个账号都变成停用状态
+# 期望：code=200，两个账号 status 都变成 0
+GET {{host}}/admin/employees?status=0
+token: {{adminToken}}
+
+> {%
+    client.test("两个账号都已被停用", function () {
+        const list = response.body.data || [];
+        const a = list.find(e => e.id === Number(client.global.get("batchIdA")));
+        const b = list.find(e => e.id === Number(client.global.get("batchIdB")));
+        client.assert(a && b, "两个测试账号都应出现在 status=0 列表中");
+        client.assert(a.status === 0 && b.status === 0, "status 应都为 0");
+    });
+%}
+
+
+### 29. 批量停用 —— 重复停用已停用的账号（幂等）
+# 期望：code=200，msg=停用成功，不会报错
+PUT {{host}}/admin/employees/disable
+Content-Type: application/json
+token: {{adminToken}}
+
+[{{batchIdA}}]
+
+> {%
+    client.test("重复停用仍是成功 code=200", function () {
+        client.assert(response.body.code === 200, "code 应为 200，实际为 " + response.body.code);
+    });
+    client.test("提示停用成功", function () {
+        client.assert(response.body.msg === "停用成功", "msg 应为「停用成功」");
+    });
+%}
+
+
+### 30. 批量停用 —— 空数组（容易被忽略的异常路径）
+# 期望：code=4001，msg=请选择要停用的账号
+# ★ 不拦住的话，<foreach> 会拼出 where id in () 直接报 SQL 语法错误
+PUT {{host}}/admin/employees/disable
+Content-Type: application/json
+token: {{adminToken}}
+
+[]
+
+> {%
+    client.test("空数组 code=4001", function () {
+        client.assert(response.body.code === 4001, "code 应为 4001，实际为 " + response.body.code);
+    });
+    client.test("提示请选择要停用的账号", function () {
+        client.assert(response.body.msg === "请选择要停用的账号", "msg 应为「请选择要停用的账号」");
+    });
+%}
+
+
+### 31. 批量停用 —— 停用当前登录账号自己（容易被忽略的异常路径）
+# 期望：code=4001，msg=不能停用当前登录账号
+# ★ 不拦住的话，管理员把自己停用了，手里令牌还在，但以后再也登不回来
+PUT {{host}}/admin/employees/disable
+Content-Type: application/json
+token: {{adminToken}}
+
+[{{adminId}}]
+
+> {%
+    client.test("停用自己 code=4001", function () {
+        client.assert(response.body.code === 4001, "code 应为 4001，实际为 " + response.body.code);
+    });
+    client.test("提示不能停用当前登录账号", function () {
+        client.assert(response.body.msg === "不能停用当前登录账号", "msg 应为「不能停用当前登录账号」");
+    });
+%}
+
+
+### 32. 批量停用 —— 不带令牌
+# 期望：code=401，msg=登录已失效，请重新登录
+PUT {{host}}/admin/employees/disable
+Content-Type: application/json
+
+[{{batchIdA}}]
 
 > {%
     client.test("未登录 code=401", function () {

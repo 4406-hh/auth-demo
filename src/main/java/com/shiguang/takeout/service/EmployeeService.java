@@ -1,5 +1,6 @@
 package com.shiguang.takeout.service;
 
+import com.shiguang.takeout.common.BaseContext;
 import com.shiguang.takeout.common.BusinessException;
 import com.shiguang.takeout.common.JwtUtil;
 import com.shiguang.takeout.dto.AdminLoginDTO;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 管理端账号业务：登录、新增账号、改密码
@@ -107,6 +109,26 @@ public class EmployeeService {
         employee.setStatus(employee.getStatus() == null ? 1 : employee.getStatus());
 
         employeeMapper.insert(employee);
+    }
+
+    /**
+     * 批量停用账号
+     *
+     * 空数组直接拒绝；当前登录人不能停用自己，否则令牌还在手里却再也登不回来。
+     */
+    public void disable(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            throw new BusinessException("请选择要停用的账号");
+        }
+        List<Long> targetIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (targetIds.isEmpty()) {
+            throw new BusinessException("请选择要停用的账号");
+        }
+        Long currentId = BaseContext.getCurrentId();
+        if (currentId != null && targetIds.contains(currentId)) {
+            throw new BusinessException("不能停用当前登录账号");
+        }
+        employeeMapper.disableByIds(targetIds);
     }
 
     /**

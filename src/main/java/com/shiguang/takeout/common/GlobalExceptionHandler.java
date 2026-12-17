@@ -2,6 +2,7 @@ package com.shiguang.takeout.common;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -47,6 +48,13 @@ public class GlobalExceptionHandler {
     public Result<Void> handleDuplicate(DuplicateKeyException e) {
         log.warn("唯一约束冲突: {}", e.getMessage());
         return Result.error("该手机号已注册，请直接登录");
+    }
+
+    /** 请求体缺失或不是合法 JSON（比如批量停用没传数组） */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public Result<Void> handleUnreadable(HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败: {}", e.getMessage());
+        return Result.error("请求体格式不正确");
     }
 
     /** 访问了不存在的接口或静态资源（例如浏览器自动请求 favicon.ico） */

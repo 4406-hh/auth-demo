@@ -33,4 +33,7 @@ public interface EmployeeMapper {
 
     /** 员工列表：name 模糊匹配、status 精确匹配，两个条件都可为空 */
     List<Employee> list(@Param("name") String name, @Param("status") Integer status);
+
+    /** 批量停用：把 ids 里的账号 status 全部置 0 */
+    int disableByIds(@Param("ids") List<Long> ids);
 }
